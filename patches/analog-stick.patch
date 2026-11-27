@@ -1,0 +1,91 @@
+diff --git a/gallery/pixel-flight/src/gameplay.rs b/gallery/pixel-flight/src/gameplay.rs
+index 07155bc..3fc071e 100644
+--- a/gallery/pixel-flight/src/gameplay.rs
++++ b/gallery/pixel-flight/src/gameplay.rs
+@@ -130,6 +130,13 @@ impl FlightModel {
+         self.handle_key(physical, pressed, repeat);
+     }
+ 
++    /// Supply normalized turn-right and climb axes from an analog controller.
++    pub fn set_stick(&mut self, axes: Option<[Fixed; 2]>) {
++        if self.focused && self.visible && !self.autoplay {
++            self.flight.controls.stick = axes.map(|v| v.map(|x| x.clamp(-Fixed::ONE, Fixed::ONE)));
++        }
++    }
++
+     #[model(local)]
+     pub(crate) fn handle_key(
+         &mut self,
+diff --git a/gallery/pixel-flight/src/gameplay/flight.rs b/gallery/pixel-flight/src/gameplay/flight.rs
+index ded15f7..da570df 100644
+--- a/gallery/pixel-flight/src/gameplay/flight.rs
++++ b/gallery/pixel-flight/src/gameplay/flight.rs
+@@ -184,6 +184,7 @@ pub struct Smoke {
+ #[derive(Default)]
+ pub struct Controls {
+     pub keys: u16,
++    pub stick: Option<[Fixed; 2]>,
+     pub pointer: Option<[Fixed; 2]>,
+     pub pointer_idle: Fixed,
+     pub holding: bool,
+diff --git a/gallery/pixel-flight/src/gameplay/simulation.rs b/gallery/pixel-flight/src/gameplay/simulation.rs
+index 480b003..4dfdf92 100644
+--- a/gallery/pixel-flight/src/gameplay/simulation.rs
++++ b/gallery/pixel-flight/src/gameplay/simulation.rs
+@@ -140,14 +140,17 @@ impl Flight {
+             return (Fixed::ZERO, false);
+         }
+         let rate = limits.turn_rate;
+-        if self.controls.keyboard {
++        if self.controls.keyboard || self.controls.stick.is_some() {
+             let bits = self.controls.keys;
+-            self.altitude_goal +=
+-                Fixed::from_int(i32::from(bits & 48 != 0) - i32::from(bits & 192 != 0))
+-                    * limits.climb_rate
+-                    * dt;
+-            let turn = Fixed::from_int(i32::from(bits & 12 != 0) - i32::from(bits & 3 != 0)) * rate;
+-            return (turn, true);
++            let [mut turn, mut climb] = self.controls.stick.unwrap_or([Fixed::ZERO; 2]);
++            if bits & 15 != 0 {
++                turn = Fixed::from_int(i32::from(bits & 12 != 0) - i32::from(bits & 3 != 0));
++            }
++            if bits & 240 != 0 {
++                climb = Fixed::from_int(i32::from(bits & 48 != 0) - i32::from(bits & 192 != 0));
++            }
++            self.altitude_goal += climb * limits.climb_rate * dt;
++            return (turn * rate, true);
+         }
+         let Some(pointer) = self
+             .controls
+diff --git a/gallery/pixel-flight/tests/unit/flight.rs b/gallery/pixel-flight/tests/unit/flight.rs
+index cb2c827..a40ef6e 100644
+--- a/gallery/pixel-flight/tests/unit/flight.rs
++++ b/gallery/pixel-flight/tests/unit/flight.rs
+@@ -1,4 +1,27 @@
+ use super::*;
++#[test]
++fn analog_turn_and_climb_respect_independent_keyboard_overrides() {
++    let world = World::new(7, Fixed::from_ratio(33, 100));
++    let fly = |axes, keys| {
++        let mut flight = Flight::new(&world, Settings::default());
++        flight.controls.stick = axes;
++        flight.controls.keys = keys;
++        flight.controls.keyboard = keys != 0;
++        for _ in 0..110 {
++            flight.step(&world, 32, 106, 56);
++        }
++        (flight.jets[0].yaw_rate, flight.jets[0].position[2])
++    };
++    let max = Fixed::ONE;
++    let half = Fixed::from_ratio(1, 2);
++    let (right, high) = fly(Some([max, max]), 0);
++    let (gentle, low) = fly(Some([half, -max]), 0);
++    assert!(right > gentle && gentle > Fixed::ZERO && high > low);
++    assert_eq!(fly(Some([max, max]), 1), fly(None, 1 | 16));
++    assert_eq!(fly(Some([max, max]), 64), fly(None, 4 | 64));
++    assert_eq!(fly(Some([max, max]), 1 | 4).0, Fixed::ZERO);
++}
++
+ #[test]
+ fn camera_retargets_without_teleporting_and_all_views_settle() {
+     let world = World::new(7, Fixed::from_ratio(33, 100));

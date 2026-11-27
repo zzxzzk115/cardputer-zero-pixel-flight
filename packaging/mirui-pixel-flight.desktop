@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Pixel Flight
+Exec=/usr/share/APPLaunch/bin/mirui-pixel-flight
+Icon=share/images/mirui-pixel-flight.png
+Terminal=false
+Categories=Game;

@@ -1,0 +1,20 @@
+[package]
+name = "cardputer-zero-pixel-flight"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/zzxzzk115/cardputer-zero-pixel-flight"
+publish = false
+
+[[bin]]
+name = "mirui-pixel-flight"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+mirui = { path = "vendor/mirui", features = ["linux-drm"] }
+mirui-pixel-flight = { path = "vendor/mirui/gallery/pixel-flight" }
+sdl2 = { version = "0.37", default-features = false }
+
+[profile.release]
+strip = "debuginfo"

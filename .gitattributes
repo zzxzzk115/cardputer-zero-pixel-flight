@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.ulaw binary
+*.png binary
+*.patch -whitespace

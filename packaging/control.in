@@ -1,0 +1,11 @@
+Package: cardputer-zero-pixel-flight
+Version: @VERSION@
+Section: games
+Priority: optional
+Architecture: arm64
+Maintainer: zzxzzk115 <33739170+zzxzzk115@users.noreply.github.com>
+Depends: libc6 (>= 2.36), libgcc-s1, libsdl2-2.0-0
+Homepage: https://github.com/zzxzzk115/cardputer-zero-pixel-flight
+Description: Tilt-controlled pixel flight over procedural islands
+ Fly the mirui Pixel Flight jet on Cardputer Zero with three camera views,
+ optional BMI270 steering, single-buffer DRM and a looping chiptune.

@@ -1,0 +1,31 @@
+name: Build arm64 package
+on: [push, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04-arm
+    container: rust:1.100.0-bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends libsdl2-dev python3
+      - name: Prepare pinned mirui
+        run: sh scripts/prepare-mirui.sh
+      - name: Test controls
+        run: cargo test --locked
+      - name: Build and inspect package
+        run: |
+          sh scripts/package.sh
+          ldd target/release/mirui-pixel-flight
+          if output=$(target/release/mirui-pixel-flight --invalid 2>&1); then exit 1; fi
+          test "$output" = "usage: mirui-pixel-flight [--seconds N]"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pixel-flight-arm64
+          path: dist/*.deb
+          if-no-files-found: error
