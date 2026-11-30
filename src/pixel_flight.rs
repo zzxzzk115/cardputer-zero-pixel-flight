@@ -62,7 +62,7 @@ impl<B: Surface, F: RendererFactory<B>> Plugin<B, F> for Shortcuts {
             return true;
         }
         let flag = match key {
-            PhysicalKey::KeyC => &self.center,
+            PhysicalKey::KeyV => &self.center,
             PhysicalKey::KeyG => &self.toggle,
             _ => return false,
         };
@@ -176,6 +176,8 @@ pub(super) fn run(args: &[&str]) -> Result<(), String> {
     }
     let seconds = start.elapsed().as_secs_f64();
     if limit.is_some() {
+        let (kills, cannon, missiles, hull) = game.sortie();
+        println!("kills={kills} cannon={cannon} missiles={missiles} hull={hull}");
         let cpu_pct = (super::cpu_seconds() - cpu_start) * 100.0 / seconds;
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
         println!(

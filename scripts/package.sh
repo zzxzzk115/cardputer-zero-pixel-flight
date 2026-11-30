@@ -16,6 +16,8 @@ docs="$stage/usr/share/doc/$pkg"
 install -Dm755 "${CARGO_TARGET_DIR:-target}/release/$bin" "$launch/bin/$bin"
 install -Dm644 packaging/mirui-pixel-flight.desktop "$launch/applications/$bin.desktop"
 install -Dm644 packaging/launcher.png "$launch/share/images/$bin.png"
+install -d "$docs"
+install -m644 README.md README.zh-CN.md "$docs/"
 install -Dm644 LICENSE "$docs/copyright"
 install -Dm644 assets/pixel-flight/CREDITS.md "$docs/audio-credits.md"
 install -d "$docs/licenses" "$stage/DEBIAN" dist

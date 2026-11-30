@@ -1,12 +1,12 @@
 {
   "package_name": "cardputer-zero-pixel-flight",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "app_name": "Pixel Flight",
   "bin_name": "mirui-pixel-flight",
   "description": "Tilt-controlled pixel flight over procedural islands",
   "store": {
-    "summary": "Tilt to fly a pixel jet over islands in overhead, chase and cockpit views.",
-    "description": "Fly mirui’s Pixel Flight on the built-in display. Bank and climb with the BMI270 or use the keyboard. Switch between three cameras, change your formation and fly from day into night to a looping 8-bit soundtrack.",
+    "summary": "Fly over pixel islands, lock onto enemy jets and roll to evade missiles.",
+    "description": "Fly mirui’s Pixel Flight on the built-in display. Bank and climb with the BMI270 or use the keyboard. Fight three enemy jets with cannons and lock-on missiles, roll to evade incoming fire and eject on a crash.",
     "categories": [
       "Games"
     ],
@@ -34,7 +34,7 @@
     "locales": {
       "zh-CN": {
         "title": "Pixel Flight 像素飞行",
-        "summary": "倾斜掌机，驾驶像素战机掠过群岛，在俯视、追尾和座舱视角间切换。"
+        "summary": "倾斜掌机或用 F/Z/X/C 驾驶像素战机，锁定敌机、发射导弹，翻滚躲避来袭火力。"
       }
     }
   }

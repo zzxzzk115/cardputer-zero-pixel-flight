@@ -1,0 +1,385 @@
+diff --git a/gallery/pixel-flight/Cargo.toml b/gallery/pixel-flight/Cargo.toml
+index 82e324c..0459048 100644
+--- a/gallery/pixel-flight/Cargo.toml
++++ b/gallery/pixel-flight/Cargo.toml
+@@ -8,6 +8,7 @@ publish = false
+ std = ["mirui/std"]
+ 
+ [dependencies]
++pixel-flight-combat = { path = "../../../../fighter" }
+ mirui = { path = "../..", default-features = false }
+ mirui-macros = { path = "../../mirui-macros" }
+ mirui-sprite-stack = { path = "../../extensions/sprite-stack" }
+diff --git a/gallery/pixel-flight/src/app/view.rs b/gallery/pixel-flight/src/app/view.rs
+index 48a6e36..cc5dfd2 100644
+--- a/gallery/pixel-flight/src/app/view.rs
++++ b/gallery/pixel-flight/src/app/view.rs
+@@ -93,7 +93,7 @@ fn hint(view: CameraView, profile: Profile, autoplay: bool) -> &'static str {
+             "POINT TO TURN, CLIMB AND DIVE · CLICK TO ROLL · HOLD / SHIFT TO BOOST · SPACE FOR COCKPIT"
+         }
+         CameraView::Cockpit => {
+-            "ARROWS / WASD TO FLY · CLICK TO ROLL · HOLD / SHIFT TO BOOST · SPACE FOR OVERHEAD"
++            "ARROWS / FZXC TO FLY · CLICK TO ROLL · HOLD / SHIFT TO BOOST · SPACE FOR OVERHEAD"
+         }
+     }
+ }
+diff --git a/gallery/pixel-flight/src/gameplay.rs b/gallery/pixel-flight/src/gameplay.rs
+index 3fc071e..1f86855 100644
+--- a/gallery/pixel-flight/src/gameplay.rs
++++ b/gallery/pixel-flight/src/gameplay.rs
+@@ -14,6 +14,7 @@ pub struct FlightModel {
+     pub(crate) terrain: Handle<Terrain>,
+     pub(crate) ground_pose: Option<Pose>,
+     pub(crate) flight: Flight,
++    pub(crate) combat: pixel_flight_combat::Combat,
+     pub stage: model!(owned StackStage),
+     pub(crate) day: Daylight,
+     pub(crate) display_bytes: Cell<usize>,
+@@ -40,6 +41,7 @@ impl FlightModel {
+             terrain: Handle::new(terrain),
+             ground_pose: Some(Pose::default()),
+             flight,
++            combat: Default::default(),
+             stage: StackStage::bounded(8).into(),
+             display_bytes: Cell::new(0),
+             cockpit_bytes: Cell::new(0),
+@@ -67,6 +69,7 @@ impl FlightModel {
+         self.autoplay = enabled;
+         self.view_elapsed_ms = 0;
+         self.flight.controls.release_all();
++        self.combat.release_inputs();
+     }
+     #[observe]
+     pub fn autoplay(&self) -> bool {
+@@ -118,18 +121,29 @@ impl FlightModel {
+         self.focused = focused;
+         if !focused {
+             self.flight.controls.release_all();
++            self.combat.release_inputs();
+         }
+     }
+     pub fn set_visible(&mut self, visible: bool) {
+         self.visible = visible;
+         if !visible {
+             self.flight.controls.release_all();
++            self.combat.release_inputs();
+         }
+     }
+     pub fn key(&mut self, physical: PhysicalKey, pressed: bool, repeat: bool) {
+         self.handle_key(physical, pressed, repeat);
+     }
+ 
++    pub fn sortie(&self) -> (u32, u16, u16, u8) {
++        (
++            self.combat.kills,
++            self.combat.gun.rounds,
++            self.combat.missiles.rounds,
++            self.combat.hull,
++        )
++    }
++
+     /// Supply normalized turn-right and climb axes from an analog controller.
+     pub fn set_stick(&mut self, axes: Option<[Fixed; 2]>) {
+         if self.focused && self.visible && !self.autoplay {
+@@ -147,15 +161,19 @@ impl FlightModel {
+         if self.autoplay || !self.focused || !self.visible {
+             return false;
+         }
++        if physical == PhysicalKey::KeyJ {
++            self.combat.trigger(pressed);
++            return true;
++        }
+         let bit = match physical {
+             PhysicalKey::ArrowLeft => Some(0),
+-            PhysicalKey::KeyA => Some(1),
++            PhysicalKey::KeyZ => Some(1),
+             PhysicalKey::ArrowRight => Some(2),
+-            PhysicalKey::KeyD => Some(3),
++            PhysicalKey::KeyC => Some(3),
+             PhysicalKey::ArrowUp => Some(4),
+-            PhysicalKey::KeyW => Some(5),
++            PhysicalKey::KeyF => Some(5),
+             PhysicalKey::ArrowDown => Some(6),
+-            PhysicalKey::KeyS => Some(7),
++            PhysicalKey::KeyX => Some(7),
+             PhysicalKey::ShiftLeft => Some(8),
+             PhysicalKey::ShiftRight => Some(9),
+             _ => None,
+@@ -168,6 +186,8 @@ impl FlightModel {
+             return false;
+         }
+         match physical {
++            PhysicalKey::KeyK if self.combat.rescue == 0. => self.combat.missile_pressed = true,
++            PhysicalKey::KeyL if self.combat.rescue == 0. => self.flight.roll(),
+             PhysicalKey::Space => self.cycle_view(),
+             PhysicalKey::Digit1 => self.select_view(CameraView::Overhead),
+             PhysicalKey::Digit2 => self.select_view(CameraView::Chase),
+@@ -183,7 +203,7 @@ impl FlightModel {
+                     Fixed::from_int(5)
+                 };
+             }
+-            PhysicalKey::KeyF => {
++            PhysicalKey::KeyB => {
+                 self.flight.set_wingmen(self.flight.count % 3);
+             }
+             PhysicalKey::KeyT => {
+@@ -231,12 +251,25 @@ impl FlightModel {
+             self.flight.controls.pointer = None;
+             self.flight.release_pointer(true);
+         }
+-        self.flight.step_above(
+-            self.terrain.at(self.ground_pose),
+-            milliseconds,
+-            scene_width,
+-            scene_height,
+-        );
++        let ground = self.terrain.at(self.ground_pose);
++        let sim_ms = (milliseconds as f32 * self.combat.time_scale() + 0.5) as u16;
++        if self.combat.rescue == 0.0 {
++            self.flight
++                .step_above(ground, sim_ms, scene_width, scene_height);
++        }
++        let pilot = self.flight.combat_pilot();
++        if self.combat.step(
++            pilot,
++            milliseconds as f32 * 0.001,
++            sim_ms as f32 * 0.001,
++            |p| ground.height(p[0] as i32, p[1] as i32).to_f32(),
++        ) {
++            let view = self.flight.view;
++            let wingmen = self.flight.count - 1;
++            self.flight = Flight::new(&self.terrain, self.flight.settings);
++            self.flight.view = view;
++            self.flight.set_wingmen(wingmen);
++        }
+         self.hint_time += Fixed::from_int(milliseconds.into()) / Fixed::from_int(1000);
+         self.revision = self.revision.wrapping_add(1);
+     }
+diff --git a/gallery/pixel-flight/src/gameplay/flight.rs b/gallery/pixel-flight/src/gameplay/flight.rs
+index da570df..d78810f 100644
+--- a/gallery/pixel-flight/src/gameplay/flight.rs
++++ b/gallery/pixel-flight/src/gameplay/flight.rs
+@@ -309,6 +309,15 @@ impl Flight {
+             smoke_clock: Fixed::ZERO,
+         }
+     }
++    pub(crate) fn combat_pilot(&self) -> pixel_flight_combat::Player {
++        let jet = &self.jets[0];
++        pixel_flight_combat::Player {
++            position: jet.position.map(Fixed::to_f32),
++            nose: jet.axes()[1].map(Fixed::to_f32),
++            yaw: jet.yaw.to_f32(),
++            rolling: jet.stunt >= Fixed::ZERO,
++        }
++    }
+     pub fn bytes(&self) -> usize {
+         core::mem::size_of::<Self>() + core::mem::size_of_val(&*self.jets)
+     }
+diff --git a/gallery/pixel-flight/src/gameplay/simulation.rs b/gallery/pixel-flight/src/gameplay/simulation.rs
+index 4dfdf92..fd878bd 100644
+--- a/gallery/pixel-flight/src/gameplay/simulation.rs
++++ b/gallery/pixel-flight/src/gameplay/simulation.rs
+@@ -262,7 +262,18 @@ impl Flight {
+                 dt,
+             );
+         }
+-        self.altitude_goal = self.altitude_goal.clamp(self.floor, ceiling);
++        // A deliberate dive can reach the terrain. Level flight keeps terrain clearance.
++        let diving = self.controls.keys & 192 != 0
++            || self
++                .controls
++                .stick
++                .is_some_and(|axes| axes[1] < -Fixed::HALF && self.controls.keys & 240 == 0);
++        let min_altitude = if diving {
++            -Fixed::from_int(32)
++        } else {
++            self.floor
++        };
++        self.altitude_goal = self.altitude_goal.clamp(min_altitude, ceiling);
+         let dz = ((self.altitude_goal
+             + (self.time * Fixed::from_ratio(9, 10)).sin() * Fixed::from_ratio(15, 10)
+             - j.position[2])
+@@ -271,7 +282,7 @@ impl Flight {
+         j.position[2] += dz;
+         let hard = world.height(j.position[0].trunc_to_int(), j.position[1].trunc_to_int())
+             + clearance * Fixed::from_ratio(7, 10);
+-        if j.position[2] < hard {
++        if !diving && j.position[2] < hard {
+             follow(&mut j.position[2], hard, Fixed::from_int(22), dt);
+         }
+         follow(
+diff --git a/gallery/pixel-flight/src/presentation/hud/overlay.rs b/gallery/pixel-flight/src/presentation/hud/overlay.rs
+index acad63a..5e6e134 100644
+--- a/gallery/pixel-flight/src/presentation/hud/overlay.rs
++++ b/gallery/pixel-flight/src/presentation/hud/overlay.rs
+@@ -1,3 +1,4 @@
++use crate::math::FixedMath as _;
+ use crate::{
+     Profile,
+     cockpit::{Cockpit, PreparedCockpit},
+@@ -31,6 +32,7 @@ pub(crate) fn cockpit_layer(model: FlightModelHandle, profile: Profile) -> Viewp
+             sun: [Fixed::ZERO; 2],
+             pose: None,
+             prepared: None,
++            combat: Default::default(),
+         },
+     )
+ }
+@@ -44,6 +46,7 @@ struct CockpitLayer {
+     sun: [Fixed; 2],
+     pose: Option<Pose>,
+     prepared: Option<PreparedCockpit>,
++    combat: pixel_flight_combat::hud::Hud,
+ }
+ 
+ impl FrameOverlay<u64> for CockpitLayer {
+@@ -72,13 +75,30 @@ impl FrameOverlay<u64> for CockpitLayer {
+                 self.day = Some(model.day);
+             }
+             let projection = model.flight.render_projection(camera);
++            let cx = Fixed::from_int((width / 2) as i32);
++            let cy = crate::flight::cockpit_center(height);
++            let (sin, cos) = projection.roll.sin_cos();
++            self.combat.prepare(
++                &model.combat,
++                model.flight.combat_pilot(),
++                frame.size,
++                |pos| {
++                    let [x, y, _, _] = projection.project(pos.map(Fixed::from))?;
++                    let dx = x - cx;
++                    let dy = y - cy;
++                    Some([
++                        (cx + cos * dx + sin * dy).round().to_int(),
++                        (cy - sin * dx + cos * dy).round().to_int(),
++                    ])
++                },
++            );
+             self.prepared = artwork.prepare_lit(&model.flight, projection, model.day, self.sun);
+             if self.prepared.is_some() {
+                 self.pose = model.ground_pose;
+             }
+             model.cockpit_bytes.set(artwork.bytes());
+         });
+-        Ok(self.prepared.is_some())
++        Ok(true)
+     }
+ 
+     fn covers(&self, rect: [i32; 4], scratch: &mut [u8]) -> bool {
+@@ -89,8 +109,14 @@ impl FrameOverlay<u64> for CockpitLayer {
+     }
+ 
+     fn paint(&self, canvas: &mut Canvas<'_>) {
++        for &(x, y, c) in self.combat.scene_pixels() {
++            canvas.point(x, y, c);
++        }
+         if let Some((artwork, frame)) = self.artwork.as_ref().zip(self.prepared.as_ref()) {
+             artwork.draw_prepared(canvas, self.terrain.at(self.pose), frame);
+         }
++        for &(x, y, c) in self.combat.hud_pixels() {
++            canvas.point(x, y, c);
++        }
+     }
+ }
+diff --git a/gallery/pixel-flight/src/presentation/stage.rs b/gallery/pixel-flight/src/presentation/stage.rs
+index 702948f..dac1191 100644
+--- a/gallery/pixel-flight/src/presentation/stage.rs
++++ b/gallery/pixel-flight/src/presentation/stage.rs
+@@ -23,7 +23,19 @@ struct FlightMember {
+ pub(crate) struct FlightTerrain;
+ 
+ pub(super) fn aircraft(model: &FlightModel, slot: usize) -> (Pose, PlacedAircraft) {
+-    let pose = pose(&model.flight.jets[slot]);
++    let pose = if slot < 3 {
++        pose(&model.flight.jets[slot])
++    } else {
++        use crate::world::coordinates::degrees;
++        let enemy = &model.combat.enemies[slot - 3];
++        let [x, y, z] = enemy.position.map(Fixed::from);
++        Pose {
++            position: [x, z, -y],
++            yaw: degrees(Fixed::from(enemy.yaw)),
++            pitch: Fixed::ZERO,
++            roll: -degrees(Fixed::from(enemy.bank)),
++        }
++    };
+     let [x, altitude, z] = pose.position;
+     let placed = PlacedAircraft::new(
+         [x, -z, altitude],
+@@ -40,7 +52,9 @@ fn visual(model: &FlightModel, slot: usize) -> SampledVisual {
+     let (pose, placed) = aircraft(model, slot);
+     let flight = &model.flight;
+     let palette = Palette::shared(model.day);
+-    let opacity = if slot == 0 {
++    let opacity = if model.combat.rescue > 0.0 && slot == 0 {
++        Fixed::ZERO
++    } else if slot == 0 {
+         flight.aircraft_opacity()
+     } else {
+         Fixed::ONE
+@@ -67,12 +81,23 @@ fn visual(model: &FlightModel, slot: usize) -> SampledVisual {
+             paint: SpritePaint {
+                 depth_bias: Fixed::ONE,
+                 opacity,
+-                outline: (opacity >= Fixed::HALF).then_some(palette.outline),
++                outline: (opacity >= Fixed::HALF).then_some(if slot >= 3 {
++                    0xff3434d9
++                } else {
++                    palette.outline
++                }),
+             },
+             palettes: lights.map(|index| &palette.jets[index][..jet::MODEL.palette().len()]),
+         })
+ }
+ 
++fn active_member(model: &FlightModel, slot: usize) -> bool {
++    if slot < 3 {
++        slot < model.flight.count
++    } else {
++        model.combat.enemies[slot - 3].alive()
++    }
++}
+ #[mirui::system(order = Animation)]
+ pub(crate) fn sync(
+     views: query!(Entity, FlightViewState),
+@@ -102,7 +127,7 @@ pub(crate) fn sync(
+                 }
+                 1
+             }
+-            Some(slot) if view.model.read(|model| slot < model.flight.count) => 2 << slot,
++            Some(slot) if view.model.read(|model| active_member(model, slot)) => 2 << slot,
+             Some(_) => {
+                 commands.despawn(entity);
+                 continue;
+@@ -113,7 +138,7 @@ pub(crate) fn sync(
+     for (owner, view) in views {
+         let model = &view.model;
+         let stage = model.stage();
+-        let (ground_pose, count) = model.read(|model| (model.ground_pose, model.flight.count));
++        let ground_pose = model.read(|model| model.ground_pose);
+         let present = view.observed_members.replace(0);
+         if let Some(pose) = ground_pose.filter(|_| present & 1 == 0) {
+             let ground = model.read(|model| model.terrain.field());
+@@ -124,8 +149,8 @@ pub(crate) fn sync(
+                     .with_role::<FlightTerrain>(),
+             );
+         }
+-        for slot in 0..count {
+-            if present & (2 << slot) == 0 {
++        for slot in 0..3 + pixel_flight_combat::CONTACTS {
++            if present & (2 << slot) == 0 && model.read(|m| active_member(m, slot)) {
+                 commands.stage(&stage).spawn(
+                     FlightMember {
+                         owner,
+diff --git a/gallery/pixel-flight/src/world/coordinates.rs b/gallery/pixel-flight/src/world/coordinates.rs
+index 549550c..02f06da 100644
+--- a/gallery/pixel-flight/src/world/coordinates.rs
++++ b/gallery/pixel-flight/src/world/coordinates.rs
+@@ -2,7 +2,7 @@ use crate::flight::Aircraft;
+ use mirui::types::{Fixed, Fixed64};
+ use mirui_sprite_stack::Pose;
+ 
+-fn degrees(radians: Fixed) -> Fixed {
++pub(crate) fn degrees(radians: Fixed) -> Fixed {
+     (Fixed64::from(radians) * 180 / Fixed64::from(Fixed::PI)).to_fixed()
+ }
+ pub(crate) fn radians(degrees: Fixed) -> Fixed {

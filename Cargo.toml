@@ -1,6 +1,6 @@
 [package]
 name = "cardputer-zero-pixel-flight"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/zzxzzk115/cardputer-zero-pixel-flight"
@@ -18,3 +18,9 @@ sdl2 = { version = "0.37", default-features = false }
 
 [profile.release]
 strip = "debuginfo"
+
+[workspace]
+members = ["fighter"]
+default-members = [".", "fighter"]
+exclude = ["vendor/mirui"]
+resolver = "3"
